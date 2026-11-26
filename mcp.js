@@ -405,6 +405,35 @@ const TOOLS = [
     handler: async (a) => ({ zaznamu: vitrina.history(a).length, data: vitrina.history(a) }),
   },
   {
+    name: "telegram_zprava",
+    description:
+      "Pošle zprávu Lukasovi (majiteli) do Telegramu přes bota @lukastichy_bot – např. hotový denní report, upozornění nebo připomínku. " +
+      "Text může obsahovat jednoduché HTML Telegramu (<b>, <i>, <code>); max. 4000 znaků na zprávu, delší text se rozdělí.",
+    inputSchema: {
+      type: "object",
+      properties: { text: { type: "string", description: "Text zprávy" } },
+      required: ["text"],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    handler: async ({ text }) => {
+      const token = process.env.TELEGRAM_TOKEN;
+      const chat = process.env.CHAT_ID || "8680493259";
+      if (!token) throw new Error("Chybí TELEGRAM_TOKEN.");
+      const t = String(text || "").trim();
+      if (!t) throw new Error("Prázdná zpráva.");
+      const parts = [];
+      for (let i = 0; i < t.length; i += 4000) parts.push(t.slice(i, i + 4000));
+      const ids = [];
+      for (const part of parts) {
+        let r = await tgSend(token, chat, part, "HTML");
+        if (!r.ok && /parse|entit/i.test(r.description || "")) r = await tgSend(token, chat, part, null); // špatné HTML → pošli jako prostý text
+        if (!r.ok) throw new Error(`Telegram: ${r.description || "neznámá chyba"}`);
+        ids.push(r.result.message_id);
+      }
+      return { odeslano: true, zprav: ids.length, message_ids: ids };
+    },
+  },
+  {
     name: "objednavky",
     description:
       "Seznam věcí k objednání, které obsluha napsala do Telegramové skupiny kavárny (např. skořice, mouka, čokoláda). " +
@@ -443,6 +472,22 @@ const TOOLS = [
   },
 ];
 
+
+function tgSend(token, chat_id, text, parse_mode) {
+  const body = JSON.stringify(parse_mode ? { chat_id, text, parse_mode } : { chat_id, text });
+  return new Promise((resolve, reject) => {
+    const req = require("https").request({
+      hostname: "api.telegram.org", path: `/bot${token}/sendMessage`, method: "POST",
+      headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) }, timeout: 20000,
+    }, (res) => {
+      let d = ""; res.on("data", (c) => (d += c));
+      res.on("end", () => { try { resolve(JSON.parse(d)); } catch (e) { reject(e); } });
+    });
+    req.on("timeout", () => req.destroy(new Error("timeout")));
+    req.on("error", reject); req.write(body); req.end();
+  });
+}
+
 // ─── MCP (Streamable HTTP, JSON odpovědi) ─────────────────────────────────────
 const SUPPORTED_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
@@ -461,7 +506,7 @@ async function handleRpc(msg) {
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: "nejen-kafe-dotykacka", version: "1.0.0" },
         instructions:
-          "Data z pokladny Dotykačka pro kavárny Nejen Kafe (Mladá Boleslav, Mělník). Jen čtení. " +
+          "Data z pokladny Dotykačka pro kavárny Nejen Kafe (Mladá Boleslav, Mělník) – jen čtení; nástroj telegram_zprava posílá zprávu Lukasovi do Telegramu. " +
           "Částky jsou v Kč s DPH. Datumy zadávej jako RRRR-MM-DD v pražském čase.",
       });
     }

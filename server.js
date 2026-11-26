@@ -159,8 +159,9 @@ function checkAndSendDailyReport() {
   }
 }
 
-// Kontrola každých 5 minut
-setInterval(checkAndSendDailyReport, 5 * 60 * 1000);
+// Starý report z webhooků je od 26. 11. 2026 vypnutý – denní report posílá Claude (19:45).
+// Zapnout zpět jde proměnnou STARY_REPORT=1.
+if (process.env.STARY_REPORT === "1") setInterval(checkAndSendDailyReport, 5 * 60 * 1000);
 
 // ─── HTTP Server ───────────────────────────────────────────────────────────────
 const server = http.createServer(async (req, res) => {
@@ -254,5 +255,5 @@ server.listen(PORT, () => {
   console.log(`Nejen Kafe Bot spuštěn na portu ${PORT}`);
   console.log(`Test: http://localhost:${PORT}/test`);
   console.log(`Webhook: http://localhost:${PORT}/webhook`);
-  console.log(`Denní report v ${REPORT_HOUR_UTC}:00 UTC`);
+  console.log(process.env.STARY_REPORT === "1" ? `Starý denní report v ${REPORT_HOUR_UTC}:00 UTC` : "Starý denní report vypnutý");
 });
